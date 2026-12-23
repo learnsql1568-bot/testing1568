@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI News Dashboard</title>
+<style>
+:root{color-scheme:light;--bg:#f4f5f7;--card:#fff;--text:#17191c;--mute:#646a73;--line:#e1e3e7;--link:#1757c2}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121316;--card:#1c1e22;--text:#eceef1;--mute:#9aa0a9;--line:#30333a;--link:#8ab4f8}}
+body{margin:0;padding:20px;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:auto}
+h1{margin:0 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+select,input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)}
+input{flex:1;min-width:180px}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-wrap:anywhere}
+h2{font-size:16px;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+h2 span,#status{color:var(--mute);font-weight:400}
+ul{margin:0;padding-left:18px}li{margin-bottom:8px}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<main>
+<h1>AI News Dashboard</h1>
+<div class="bar">
+<select id="date" aria-label="Date"></select>
+<input id="search" type="search" placeholder="Search headlines">
+</div>
+<p id="status">Loading…</p>
+<div id="grid"></div>
+</main>
+<script>
+const BASE = "https://raw.githubusercontent.com/learnsql1568-bot/testing1568/HEAD/digests/";
+const $ = id => document.getElementById(id);
+const digests = {};
+
+function parse(md) {
+  const sections = [];
+  for (const line of md.split("\n")) {
+    if (line.startsWith("## ")) sections.push({ name: line.slice(3), items: [] });
+    else if (sections.length && line.trim()) {
+      const m = line.match(/^- \[(.*)\]\((https?:\/\/\S+)\)$/);
+      sections.at(-1).items.push(m ? { title: m[1], url: m[2] } : { title: line.replace(/^- /, "") });
+    }
+  }
+  return sections;
+}
+
+function render() {
+  const q = $("search").value.toLowerCase();
+  $("grid").replaceChildren();
+  let total = 0;
+  for (const s of digests[$("date").value] || []) {
+    const items = s.items.filter(i => i.title.toLowerCase().includes(q));
+    if (!items.length) continue;
+    const card = document.createElement("section");
+    const h = document.createElement("h2");
+    const count = document.createElement("span");
+    count.textContent = items.length;
+    h.append(s.name, count);
+    const ul = document.createElement("ul");
+    for (const i of items) {
+      const li = document.createElement("li");
+      const el = document.createElement(i.url ? "a" : "span");
+      el.textContent = i.title;
+      if (i.url) { el.href = i.url; el.target = "_blank"; el.rel = "noopener"; }
+      li.append(el); ul.append(li);
+    }
+    card.append(h, ul);
+    $("grid").append(card);
+    total += items.length;
+  }
+  $("status").textContent = total ? total + " lines shown" : "Nothing matches.";
+}
+
+async function load() {
+  // Dates are in IST, matching the agent. Checks the last 14 days.
+  const days = [...Array(14)].map((_, n) =>
+    new Date(Date.now() + 19800000 - n * 86400000).toISOString().slice(0, 10));
+  await Promise.all(days.map(async d => {
+    try {
+      const r = await fetch(BASE + d + ".md", { cache: "no-cache" });
+      if (r.ok) digests[d] = parse(await r.text());
+    } catch (e) {}
+  }));
+  const found = days.filter(d => digests[d]);
+  if (!found.length) { $("status").textContent = "Could not load any digest. Try again later."; return; }
+  for (const d of found) $("date").add(new Option(d, d));
+  render();
+}
+
+$("date").onchange = render;
+$("search").oninput = render;
+load();
+</script>
+</body>
+</html>
